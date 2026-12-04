@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Booking.Api/Booking.Api.csproj" />
+    <Project Path="src/Booking.Client/Booking.Client.csproj" />
+    <Project Path="src/Booking.Shared/Booking.Shared.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Booking.Api.Tests/Booking.Api.Tests.csproj" />
+  </Folder>
+</Solution>
