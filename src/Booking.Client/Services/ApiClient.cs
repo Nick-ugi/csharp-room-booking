@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Booking.Client.Auth;
+using Booking.Shared;
 using Booking.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 
@@ -30,6 +32,18 @@ public class ApiClient(HttpClient http, CookieAuthenticationStateProvider auth, 
     /// <summary>로그아웃. API가 빈 JSON 본문({})을 요구한다.</summary>
     public Task<ApiResult> LogoutAsync() =>
         SendAsync("api/auth/logout", path => http.PostAsJsonAsync(path, new { }));
+
+    // ---- 자원 ----
+
+    /// <summary>예약할 수 있는 자원 목록. type이 null이면 전체.</summary>
+    public Task<ApiResult<List<ResourceDto>>> GetResourcesAsync(ResourceType? type) =>
+        SendAsync<List<ResourceDto>>(type is null ? "api/resources" : $"api/resources?type={(int)type}", http.GetAsync);
+
+    /// <summary>자원의 하루 시간표.</summary>
+    public Task<ApiResult<ResourceScheduleDto>> GetScheduleAsync(int resourceId, DateOnly date) =>
+        SendAsync<ResourceScheduleDto>(
+            string.Create(CultureInfo.InvariantCulture, $"api/resources/{resourceId}/schedule?date={date:yyyy-MM-dd}"),
+            http.GetAsync);
 
     // ---- 공통 처리 ----
 

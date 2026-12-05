@@ -1,0 +1,83 @@
+@page "/"
+@attribute [Authorize]
+@inject ApiClient Api
+
+<PageTitle>자원 목록</PageTitle>
+
+<h1>자원 목록</h1>
+
+<div class="btn-group mb-3" role="group" aria-label="종류 필터">
+    <button type="button" class="btn @FilterClass(null)" @onclick="() => FilterAsync(null)">전체</button>
+    <button type="button" class="btn @FilterClass(ResourceType.MeetingRoom)" @onclick="() => FilterAsync(ResourceType.MeetingRoom)">회의실</button>
+    <button type="button" class="btn @FilterClass(ResourceType.Equipment)" @onclick="() => FilterAsync(ResourceType.Equipment)">장비</button>
+</div>
+
+<ErrorAlert Error="error" />
+
+@if (resources is null)
+{
+    @if (error is null)
+    {
+        <p>불러오는 중...</p>
+    }
+}
+else if (resources.Count == 0)
+{
+    <p>예약할 수 있는 자원이 없습니다.</p>
+}
+else
+{
+    <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+        @foreach (var resource in resources)
+        {
+            <div class="col">
+                <a class="card h-100 text-decoration-none text-body" href="@($"resources/{resource.Id}")">
+                    <div class="card-body">
+                        <h5 class="card-title">@resource.Name</h5>
+                        <p class="card-text mb-1">
+                            <span class="badge text-bg-secondary">@TypeLabel(resource.Type)</span>
+                            @if (resource.Type == ResourceType.MeetingRoom && resource.Capacity is not null)
+                            {
+                                <span class="ms-1">@(resource.Capacity)인</span>
+                            }
+                        </p>
+                        <p class="card-text text-muted">@resource.Location</p>
+                    </div>
+                </a>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<ResourceDto>? resources;
+    private ApiErrorInfo? error;
+    private ResourceType? filter;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task FilterAsync(ResourceType? type)
+    {
+        filter = type;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        var result = await Api.GetResourcesAsync(filter);
+        if (result.IsSuccess)
+        {
+            resources = result.Value;
+        }
+        else
+        {
+            resources = null;
+            error = result.Error;
+        }
+    }
+
+    private string FilterClass(ResourceType? type) => type == filter ? "btn-primary" : "btn-outline-primary";
+
+    private static string TypeLabel(ResourceType type) => type == ResourceType.MeetingRoom ? "회의실" : "장비";
+}

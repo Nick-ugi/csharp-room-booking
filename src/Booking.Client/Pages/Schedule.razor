@@ -1,0 +1,113 @@
+@page "/resources/{Id:int}"
+@attribute [Authorize]
+@using System.Globalization
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>@(schedule?.Resource.Name ?? "시간표")</PageTitle>
+
+@if (error?.Status == 404)
+{
+    <ErrorAlert Error="error" />
+    <a href="">목록으로</a>
+}
+else
+{
+    <h1>@(schedule?.Resource.Name ?? "시간표")</h1>
+
+    <div class="mb-3" style="max-width: 16rem">
+        <label for="date" class="form-label">날짜</label>
+        <input id="date" type="date" class="form-control" value="@DateText(date)" @onchange="OnDateChanged" />
+    </div>
+
+    <ErrorAlert Error="error" />
+
+    @if (schedule is not null)
+    {
+        @if (!schedule.Resource.IsActive)
+        {
+            <div class="alert alert-warning">@ErrorMessages.ResourceInactive</div>
+        }
+
+        <table class="table table-sm align-middle" style="max-width: 28rem">
+            <thead>
+                <tr><th>시간</th><th>상태</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var slot in slots)
+                {
+                    <tr class="@(slot.State == SlotState.Mine ? "table-primary" : null)">
+                        <td>@TimeText(slot.Start)~@TimeText(slot.End)</td>
+                        <td>
+                            @switch (slot.State)
+                            {
+                                case SlotState.Free when schedule.Resource.IsActive:
+                                    <a class="btn btn-sm btn-outline-primary" href="@ReserveUrl(slot)">예약하기</a>
+                                    break;
+                                case SlotState.Free:
+                                    <span class="text-secondary">-</span>
+                                    break;
+                                case SlotState.Taken:
+                                    <span class="text-secondary">예약됨</span>
+                                    break;
+                                case SlotState.Mine:
+                                    <strong class="text-primary">내 예약</strong>
+                                    break;
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    else if (error is null)
+    {
+        <p>불러오는 중...</p>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    /// <summary>주소의 ?date=yyyy-MM-dd 값. 해석하지 못하면 오늘을 쓴다.</summary>
+    [SupplyParameterFromQuery] public string? Date { get; set; }
+
+    private DateOnly date;
+    private ResourceScheduleDto? schedule;
+    private IReadOnlyList<SlotView> slots = [];
+    private ApiErrorInfo? error;
+
+    // 주소(Id 또는 ?date=)가 바뀔 때마다 다시 불러온다.
+    protected override async Task OnParametersSetAsync()
+    {
+        date = DateOnly.TryParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed
+            : DateOnly.FromDateTime(DateTime.Now);
+
+        schedule = null;
+        error = null;
+        var result = await Api.GetScheduleAsync(Id, date);
+        if (result.IsSuccess)
+        {
+            schedule = result.Value;
+            slots = ScheduleSlots.Build(result.Value.Items);
+        }
+        else
+        {
+            error = result.Error;
+        }
+    }
+
+    private void OnDateChanged(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var picked))
+            Nav.NavigateTo($"resources/{Id}?date={DateText(picked)}");
+    }
+
+    private string ReserveUrl(SlotView slot) =>
+        $"reserve?resourceId={Id}&date={DateText(date)}&start={TimeText(slot.Start)}";
+
+    private static string DateText(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string TimeText(TimeOnly value) => value.ToString("HH:mm", CultureInfo.InvariantCulture);
+}
