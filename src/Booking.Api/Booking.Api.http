@@ -24,3 +24,12 @@ POST {{api}}/api/auth/logout
 Content-Type: application/json
 
 {}
+
+### 자원 목록 (type: 1=회의실, 2=장비, 생략하면 전체)
+GET {{api}}/api/resources?type=1
+
+### 자원 상세
+GET {{api}}/api/resources/1
+
+### 하루 시간표 (date 생략하면 오늘)
+GET {{api}}/api/resources/1/schedule?date=2026-12-10
