@@ -82,21 +82,16 @@ public class ReservationService(AppDbContext db, TimeProvider time)
             .ToListAsync(ct);
     }
 
-    /// <summary>R8: 본인 예약을 시작 전까지만 취소한다. 행은 지우지 않고 CancelledAt만 기록한다.</summary>
-    public async Task<Result> CancelAsync(int reservationId, string userId, CancellationToken ct)
+    /// <summary>R8: 본인 예약(관리자는 모든 예약)을 시작 전까지만 취소한다. 행은 지우지 않고 CancelledAt만 기록한다.</summary>
+    public async Task<Result> CancelAsync(int reservationId, string userId, bool isAdmin, CancellationToken ct)
     {
         var reservation = await db.Reservations.SingleOrDefaultAsync(r => r.Id == reservationId, ct);
         if (reservation is null)
             return Result.Fail(new ApiError(StatusCodes.Status404NotFound, ErrorCodes.NotFound, ErrorMessages.ReservationNotFound));
 
-        if (reservation.UserId != userId)
-            return Result.Fail(new ApiError(StatusCodes.Status403Forbidden, ErrorCodes.Forbidden, ErrorMessages.NotOwner));
-
-        if (reservation.CancelledAt is not null)
-            return Result.Fail(new ApiError(StatusCodes.Status409Conflict, ErrorCodes.AlreadyCancelled, ErrorMessages.AlreadyCancelled));
-
-        if (reservation.Date.ToDateTime(reservation.StartTime) <= KoreanTime.Now(time))
-            return Result.Fail(new ApiError(StatusCodes.Status409Conflict, ErrorCodes.AlreadyStarted, ErrorMessages.AlreadyStarted));
+        var error = ReservationCancelRules.Check(reservation, userId, isAdmin, KoreanTime.Now(time));
+        if (error is not null)
+            return Result.Fail(error);
 
         // 취소는 빈 시간을 늘리기만 하므로 자원의 ReservationVersion은 바꾸지 않는다.
         reservation.CancelledAt = time.GetUtcNow();

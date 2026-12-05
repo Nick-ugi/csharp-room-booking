@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Booking.Api.Common;
 using Booking.Api.Services;
+using Booking.Shared;
 using Booking.Shared.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,11 +29,11 @@ public class ReservationsController(ReservationService service) : ControllerBase
     public async Task<IReadOnlyList<ReservationDto>> GetMine(CancellationToken ct) =>
         await service.GetMineAsync(CurrentUserId, ct);
 
-    /// <summary>예약 취소: 성공 204, 없음 404, 남의 예약 403, 이미 취소·이미 시작 409</summary>
+    /// <summary>예약 취소: 성공 204, 없음 404, 남의 예약 403(관리자는 허용), 이미 취소·이미 시작 409</summary>
     [HttpPost("{id:int}/cancel")]
     public async Task<IActionResult> Cancel(int id, CancellationToken ct)
     {
-        var result = await service.CancelAsync(id, CurrentUserId, ct);
+        var result = await service.CancelAsync(id, CurrentUserId, User.IsInRole(AppRoles.Admin), ct);
         return result.IsSuccess ? NoContent() : this.ToProblem(result.Error);
     }
 
