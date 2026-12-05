@@ -1,6 +1,26 @@
-@Booking.Api_HostAddress = http://localhost:5239
+# 로컬 API 수동 확인용. Visual Studio / VS Code(REST Client)에서 요청 위의 "Send Request"를 누른다.
+# 위에서부터 차례로 실행하면 로그인 쿠키가 유지된다.
+@api = http://localhost:5239
+@email = user1@test.local
+@password = Test1234!
 
-GET {{Booking.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### 회원가입
+POST {{api}}/api/auth/register
+Content-Type: application/json
 
-###
+{ "email": "{{email}}", "password": "{{password}}" }
+
+### 로그인 (쿠키 발급)
+POST {{api}}/api/auth/login?useCookies=true
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+### 내 정보
+GET {{api}}/api/auth/me
+
+### 로그아웃 (본문 {} 필수)
+POST {{api}}/api/auth/logout
+Content-Type: application/json
+
+{}
