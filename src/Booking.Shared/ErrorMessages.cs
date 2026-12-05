@@ -17,6 +17,8 @@ public static class ErrorMessages
     public const string ResourceNotFound = "자원을 찾을 수 없습니다.";
     public const string ReservationNotFound = "예약을 찾을 수 없습니다.";
     public const string NotOwner = "본인 예약만 취소할 수 있습니다.";
+    public const string DuplicateResourceName = "같은 이름의 자원이 이미 있습니다.";
+    public const string DateRequired = "날짜를 선택해 주세요.";
 
     public static string Overlap(TimeOnly start, TimeOnly end) =>
         string.Create(CultureInfo.InvariantCulture, $"{start:HH:mm}~{end:HH:mm}에 이미 예약이 있습니다.");

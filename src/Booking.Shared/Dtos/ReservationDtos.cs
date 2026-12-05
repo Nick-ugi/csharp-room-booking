@@ -24,3 +24,8 @@ public sealed class CreateReservationRequest
 public sealed record ReservationDto(
     int Id, int ResourceId, string ResourceName, DateOnly Date,
     TimeOnly StartTime, TimeOnly EndTime, string Purpose, bool IsCancelled);
+
+/// <summary>예약 한 건 (관리자의 전체 예약 조회용). 예약자 이메일은 이 응답에만 들어간다.</summary>
+public sealed record AdminReservationDto(
+    int Id, int ResourceId, string ResourceName, DateOnly Date,
+    TimeOnly StartTime, TimeOnly EndTime, string Purpose, string UserEmail, bool IsCancelled);

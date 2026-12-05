@@ -15,4 +15,5 @@ public static class ErrorCodes
     public const string ConcurrentUpdate = "CONCURRENT_UPDATE";
     public const string NotFound = "NOT_FOUND";
     public const string Forbidden = "FORBIDDEN";
+    public const string DuplicateResourceName = "DUPLICATE_RESOURCE_NAME";
 }
