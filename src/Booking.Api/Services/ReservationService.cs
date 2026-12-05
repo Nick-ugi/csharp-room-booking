@@ -70,6 +70,40 @@ public class ReservationService(AppDbContext db, TimeProvider time)
         return Fail(StatusCodes.Status409Conflict, ErrorCodes.ConcurrentUpdate, ErrorMessages.ConcurrentUpdate);
     }
 
+    /// <summary>오늘(한국 날짜) 이후의 내 예약. 취소한 예약도 포함하고, 날짜 → 시작 시각 순.</summary>
+    public async Task<IReadOnlyList<ReservationDto>> GetMineAsync(string userId, CancellationToken ct)
+    {
+        var today = KoreanTime.Today(time);
+        return await db.Reservations.AsNoTracking()
+            .Where(r => r.UserId == userId && r.Date >= today)
+            .OrderBy(r => r.Date).ThenBy(r => r.StartTime)
+            .Select(r => new ReservationDto(
+                r.Id, r.ResourceId, r.Resource.Name, r.Date, r.StartTime, r.EndTime, r.Purpose, r.CancelledAt != null))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>R8: 본인 예약을 시작 전까지만 취소한다. 행은 지우지 않고 CancelledAt만 기록한다.</summary>
+    public async Task<Result> CancelAsync(int reservationId, string userId, CancellationToken ct)
+    {
+        var reservation = await db.Reservations.SingleOrDefaultAsync(r => r.Id == reservationId, ct);
+        if (reservation is null)
+            return Result.Fail(new ApiError(StatusCodes.Status404NotFound, ErrorCodes.NotFound, ErrorMessages.ReservationNotFound));
+
+        if (reservation.UserId != userId)
+            return Result.Fail(new ApiError(StatusCodes.Status403Forbidden, ErrorCodes.Forbidden, ErrorMessages.NotOwner));
+
+        if (reservation.CancelledAt is not null)
+            return Result.Fail(new ApiError(StatusCodes.Status409Conflict, ErrorCodes.AlreadyCancelled, ErrorMessages.AlreadyCancelled));
+
+        if (reservation.Date.ToDateTime(reservation.StartTime) <= KoreanTime.Now(time))
+            return Result.Fail(new ApiError(StatusCodes.Status409Conflict, ErrorCodes.AlreadyStarted, ErrorMessages.AlreadyStarted));
+
+        // 취소는 빈 시간을 늘리기만 하므로 자원의 ReservationVersion은 바꾸지 않는다.
+        reservation.CancelledAt = time.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        return Result.Ok();
+    }
+
     internal static ReservationDto ToDto(Reservation r, string resourceName) =>
         new(r.Id, r.ResourceId, resourceName, r.Date, r.StartTime, r.EndTime, r.Purpose, r.CancelledAt is not null);
 

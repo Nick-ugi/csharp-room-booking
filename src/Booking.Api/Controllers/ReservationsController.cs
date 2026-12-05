@@ -23,5 +23,18 @@ public class ReservationsController(ReservationService service) : ControllerBase
             : this.ToProblem(result.Error);
     }
 
+    /// <summary>오늘 이후의 내 예약(취소 포함)</summary>
+    [HttpGet("mine")]
+    public async Task<IReadOnlyList<ReservationDto>> GetMine(CancellationToken ct) =>
+        await service.GetMineAsync(CurrentUserId, ct);
+
+    /// <summary>예약 취소: 성공 204, 없음 404, 남의 예약 403, 이미 취소·이미 시작 409</summary>
+    [HttpPost("{id:int}/cancel")]
+    public async Task<IActionResult> Cancel(int id, CancellationToken ct)
+    {
+        var result = await service.CancelAsync(id, CurrentUserId, ct);
+        return result.IsSuccess ? NoContent() : this.ToProblem(result.Error);
+    }
+
     private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 }
