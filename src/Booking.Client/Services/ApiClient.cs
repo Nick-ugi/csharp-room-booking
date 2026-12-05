@@ -1,0 +1,104 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Booking.Client.Auth;
+using Booking.Shared.Dtos;
+using Microsoft.AspNetCore.Components;
+
+namespace Booking.Client.Services;
+
+/// <summary>
+/// API 호출을 한곳에 모은 클래스. 화면은 HttpClient를 직접 쓰지 않고 이 클래스의 메서드를 부른다.
+/// 성공이면 값을, 실패면 화면에 보여줄 한국어 오류(ApiErrorInfo)를 돌려준다.
+/// </summary>
+public class ApiClient(HttpClient http, CookieAuthenticationStateProvider auth, NavigationManager nav)
+{
+    private const string AuthPathPrefix = "api/auth/";
+    private const string NetworkErrorMessage = "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+    private const string ServerErrorMessage = "잠시 후 다시 시도해 주세요.";
+    private const string InvalidInputMessage = "입력한 내용을 확인해 주세요.";
+
+    // ---- 인증 ----
+
+    /// <summary>로그인. useCookies=true면 API가 토큰 대신 로그인 쿠키를 발급한다.</summary>
+    public Task<ApiResult> LoginAsync(CredentialsRequest request) =>
+        SendAsync("api/auth/login?useCookies=true", path => http.PostAsJsonAsync(path, request));
+
+    public Task<ApiResult> RegisterAsync(CredentialsRequest request) =>
+        SendAsync("api/auth/register", path => http.PostAsJsonAsync(path, request));
+
+    /// <summary>로그아웃. API가 빈 JSON 본문({})을 요구한다.</summary>
+    public Task<ApiResult> LogoutAsync() =>
+        SendAsync("api/auth/logout", path => http.PostAsJsonAsync(path, new { }));
+
+    // ---- 공통 처리 ----
+
+    /// <summary>값을 돌려받는 요청.</summary>
+    private async Task<ApiResult<T>> SendAsync<T>(string path, Func<string, Task<HttpResponseMessage>> send)
+    {
+        try
+        {
+            using var response = await send(path);
+            if (!response.IsSuccessStatusCode)
+                return ApiResult<T>.Fail(await ReadErrorAsync(path, response));
+
+            var value = await response.Content.ReadFromJsonAsync<T>();
+            return value is null
+                ? ApiResult<T>.Fail(new ApiErrorInfo((int)response.StatusCode, null, ServerErrorMessage, null))
+                : ApiResult<T>.Ok(value);
+        }
+        catch (HttpRequestException)
+        {
+            return ApiResult<T>.Fail(new ApiErrorInfo(0, null, NetworkErrorMessage, null));
+        }
+    }
+
+    /// <summary>값을 돌려받지 않는 요청(본문을 읽지 않는다).</summary>
+    private async Task<ApiResult> SendAsync(string path, Func<string, Task<HttpResponseMessage>> send)
+    {
+        try
+        {
+            using var response = await send(path);
+            return response.IsSuccessStatusCode
+                ? ApiResult.Ok()
+                : ApiResult.Fail(await ReadErrorAsync(path, response));
+        }
+        catch (HttpRequestException)
+        {
+            return ApiResult.Fail(new ApiErrorInfo(0, null, NetworkErrorMessage, null));
+        }
+    }
+
+    /// <summary>실패 응답의 ProblemDetails 본문을 화면용 오류로 바꾼다.</summary>
+    private async Task<ApiErrorInfo> ReadErrorAsync(string path, HttpResponseMessage response)
+    {
+        var status = (int)response.StatusCode;
+
+        // 로그인 쿠키가 없거나 만료됐다. 로그인·회원가입 요청 자체의 401(비밀번호 틀림 등)은 화면이 직접 처리한다.
+        if (response.StatusCode == HttpStatusCode.Unauthorized && !path.StartsWith(AuthPathPrefix, StringComparison.Ordinal))
+        {
+            auth.MarkSignedOut();
+            nav.NavigateTo("/login");
+        }
+
+        if (status >= 500)
+            return new ApiErrorInfo(status, null, ServerErrorMessage, null);
+
+        ProblemBody? problem = null;
+        try
+        {
+            problem = await response.Content.ReadFromJsonAsync<ProblemBody>();
+        }
+        catch (JsonException)
+        {
+            // 본문이 없거나 JSON이 아니면 기본 문구를 쓴다.
+        }
+
+        var fieldErrors = problem?.Errors is { Count: > 0 } errors ? errors : null;
+        var message = problem?.Detail ?? (fieldErrors is not null ? InvalidInputMessage : ServerErrorMessage);
+        return new ApiErrorInfo(status, problem?.Code, message, fieldErrors);
+    }
+
+    /// <summary>ProblemDetails 중 화면에 필요한 필드만 읽는다.</summary>
+    private sealed record ProblemBody(string? Detail, string? Code, Dictionary<string, string[]>? Errors);
+}

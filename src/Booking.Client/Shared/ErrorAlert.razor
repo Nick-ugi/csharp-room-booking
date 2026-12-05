@@ -1,0 +1,21 @@
+@* API 오류를 빨간 상자로 보여준다. 입력 항목별 오류(FieldErrors)가 있으면 목록으로 함께 보여준다. *@
+
+@if (Error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        <div>@Error.Message</div>
+        @if (Error.FieldErrors is { Count: > 0 })
+        {
+            <ul class="mb-0 mt-2">
+                @foreach (var message in Error.FieldErrors.Values.SelectMany(messages => messages))
+                {
+                    <li>@message</li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public ApiErrorInfo? Error { get; set; }
+}

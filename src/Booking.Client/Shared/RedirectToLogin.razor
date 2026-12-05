@@ -1,0 +1,6 @@
+@* 로그인하지 않은 사용자가 보호된 화면을 열면 로그인 화면으로 보낸다. *@
+@inject NavigationManager Nav
+
+@code {
+    protected override void OnInitialized() => Nav.NavigateTo("/login");
+}

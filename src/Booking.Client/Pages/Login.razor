@@ -1,0 +1,72 @@
+@page "/login"
+@inject ApiClient Api
+@inject CookieAuthenticationStateProvider Auth
+@inject NavigationManager Nav
+
+<PageTitle>로그인</PageTitle>
+
+<h1>로그인</h1>
+
+<div style="max-width: 24rem">
+    <ErrorAlert Error="error" />
+
+    <EditForm Model="form" OnSubmit="SubmitAsync">
+        <div class="mb-3">
+            <label for="email" class="form-label">이메일</label>
+            <InputText id="email" type="email" class="form-control" autocomplete="username" @bind-Value="form.Email" />
+        </div>
+        <div class="mb-3">
+            <label for="password" class="form-label">비밀번호</label>
+            <InputText id="password" type="password" class="form-control" autocomplete="current-password" @bind-Value="form.Password" />
+        </div>
+        <button type="submit" class="btn btn-primary" disabled="@submitting">로그인</button>
+    </EditForm>
+
+    <p class="mt-3">계정이 없으신가요? <a href="register">회원가입</a></p>
+</div>
+
+@code {
+    private readonly LoginForm form = new();
+    private ApiErrorInfo? error;
+    private bool submitting;
+
+    private async Task SubmitAsync()
+    {
+        if (submitting)
+            return; // 버튼 연타 방지
+
+        submitting = true;
+        error = null;
+        try
+        {
+            var result = await Api.LoginAsync(new CredentialsRequest(form.Email.Trim(), form.Password));
+            if (result.IsSuccess)
+            {
+                Auth.NotifyAuthenticationChanged();
+                Nav.NavigateTo("/");
+                return;
+            }
+
+            // Identity는 로그인 실패 이유를 detail에 영어("Failed", "LockedOut")로 보내므로 한국어 문구로 바꾼다.
+            error = result.Error.Status == 401
+                ? result.Error with
+                {
+                    Message = result.Error.Message == "LockedOut"
+                        ? "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."
+                        : "이메일 또는 비밀번호가 올바르지 않습니다.",
+                    FieldErrors = null,
+                }
+                : result.Error;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private sealed class LoginForm
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}
