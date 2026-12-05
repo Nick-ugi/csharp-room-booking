@@ -33,3 +33,9 @@ GET {{api}}/api/resources/1
 
 ### 하루 시간표 (date 생략하면 오늘)
 GET {{api}}/api/resources/1/schedule?date=2026-12-10
+
+### 예약 생성 (date는 내일 이후 날짜로 바꿔서 실행)
+POST {{api}}/api/reservations
+Content-Type: application/json
+
+{ "resourceId": 1, "date": "2026-12-10", "startTime": "10:00:00", "endTime": "11:00:00", "purpose": "주간회의" }

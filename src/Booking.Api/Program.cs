@@ -1,5 +1,6 @@
 using Booking.Api.Auth;
 using Booking.Api.Data;
+using Booking.Api.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -52,6 +53,8 @@ if (builder.Environment.IsDevelopment())
         .AllowAnyMethod()
         .AllowCredentials()));
 }
+
+builder.Services.AddScoped<ReservationService>();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
