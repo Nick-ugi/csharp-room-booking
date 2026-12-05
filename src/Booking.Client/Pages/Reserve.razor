@@ -1,0 +1,170 @@
+@page "/reserve"
+@attribute [Authorize]
+@using System.Globalization
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>예약하기</PageTitle>
+
+@if (loading)
+{
+    <p>불러오는 중...</p>
+}
+else if (resource is null)
+{
+    <div class="alert alert-danger" role="alert">@ErrorMessages.ResourceNotFound</div>
+    <a href="">목록으로</a>
+}
+else
+{
+    <h1>@resource.Name 예약</h1>
+
+    <div style="max-width: 28rem">
+        <ErrorAlert Error="error" />
+
+        <EditForm Model="request" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label for="date" class="form-label">날짜</label>
+                <InputDate id="date" class="form-control" @bind-Value="request.Date" />
+            </div>
+
+            <div class="row g-2 mb-1">
+                <div class="col">
+                    <label for="start" class="form-label">시작</label>
+                    <select id="start" class="form-select" value="@TimeText(request.StartTime)" @onchange="OnStartChanged">
+                        @foreach (var time in StartOptions)
+                        {
+                            <option value="@TimeText(time)">@TimeText(time)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col">
+                    <label for="end" class="form-label">종료</label>
+                    <select id="end" class="form-select" value="@TimeText(request.EndTime)" @onchange="OnEndChanged">
+                        @foreach (var time in EndOptions)
+                        {
+                            <option value="@TimeText(time)">@TimeText(time)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            @* 서버와 같은 규칙(R1~R3)으로 바로 안내한다. *@
+            <div class="text-danger small mb-3" style="min-height: 1.5em">@violation?.Message</div>
+
+            <div class="mb-3">
+                <label for="purpose" class="form-label">사용 목적</label>
+                <InputText id="purpose" class="form-control" maxlength="200" @bind-Value="request.Purpose" />
+                <ValidationMessage For="() => request.Purpose" />
+            </div>
+
+            <button type="submit" class="btn btn-primary" disabled="@(submitting || violation is not null)">예약하기</button>
+            <a class="btn btn-link" href="@($"resources/{resource.Id}?date={DateText(request.Date)}")">시간표로</a>
+        </EditForm>
+    </div>
+}
+
+@code {
+    // 주소의 쿼리 값. 잘못된 값(예: resourceId=abc)도 예외 없이 받도록 문자열로 받아서 직접 해석한다.
+    [SupplyParameterFromQuery] public string? ResourceId { get; set; }
+    [SupplyParameterFromQuery] public string? Date { get; set; }
+    [SupplyParameterFromQuery] public string? Start { get; set; }
+
+    private static readonly TimeOnly LastStart = ReservationPolicy.CloseTime.AddMinutes(-ReservationPolicy.SlotMinutes);
+    private static readonly IReadOnlyList<TimeOnly> StartOptions = TimesBetween(ReservationPolicy.OpenTime, LastStart);
+    private static readonly IReadOnlyList<TimeOnly> EndOptions =
+        TimesBetween(ReservationPolicy.OpenTime.AddMinutes(ReservationPolicy.SlotMinutes), ReservationPolicy.CloseTime);
+
+    private readonly CreateReservationRequest request = new();
+    private ResourceDto? resource;
+    private RuleViolation? violation;
+    private ApiErrorInfo? error;
+    private bool loading = true;
+    private bool submitting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        request.Date = DateOnly.TryParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : DateOnly.FromDateTime(DateTime.Now);
+
+        // 시작 시각은 선택 목록(09:00~17:30, 30분 단위)에 있는 값만 받고, 아니면 09:00
+        request.StartTime = TimeOnly.TryParseExact(Start, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start)
+                            && StartOptions.Contains(start)
+            ? start
+            : ReservationPolicy.OpenTime;
+        request.EndTime = request.StartTime.AddMinutes(ReservationPolicy.SlotMinutes);
+        violation = ReservationTimeRules.Check(request.StartTime, request.EndTime);
+
+        if (int.TryParse(ResourceId, NumberStyles.None, CultureInfo.InvariantCulture, out var resourceId))
+        {
+            var result = await Api.GetResourceAsync(resourceId);
+            if (result.IsSuccess)
+            {
+                resource = result.Value;
+                request.ResourceId = resourceId;
+            }
+        }
+        loading = false;
+    }
+
+    private void OnStartChanged(ChangeEventArgs e)
+    {
+        if (!TryParseTime(e.Value, out var start))
+            return;
+
+        request.StartTime = start;
+        // 종료가 시작보다 이르거나 같아지면 종료를 시작 + 30분으로 맞춘다.
+        if (request.EndTime <= start)
+            request.EndTime = start.AddMinutes(ReservationPolicy.SlotMinutes);
+        violation = ReservationTimeRules.Check(request.StartTime, request.EndTime);
+    }
+
+    private void OnEndChanged(ChangeEventArgs e)
+    {
+        if (!TryParseTime(e.Value, out var end))
+            return;
+
+        request.EndTime = end;
+        violation = ReservationTimeRules.Check(request.StartTime, request.EndTime);
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (submitting || violation is not null)
+            return; // 버튼 연타 방지
+
+        submitting = true;
+        error = null;
+        try
+        {
+            var result = await Api.CreateReservationAsync(request);
+            if (result.IsSuccess)
+            {
+                Nav.NavigateTo("/my");
+                return;
+            }
+            error = result.Error; // 겹침·지난 시각 등 서버 규칙 위반 문구
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private static IReadOnlyList<TimeOnly> TimesBetween(TimeOnly first, TimeOnly last)
+    {
+        var times = new List<TimeOnly>();
+        for (var time = first; time <= last; time = time.AddMinutes(ReservationPolicy.SlotMinutes))
+            times.Add(time);
+        return times;
+    }
+
+    private static bool TryParseTime(object? value, out TimeOnly time) =>
+        TimeOnly.TryParseExact(value?.ToString(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+
+    private static string DateText(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string TimeText(TimeOnly value) => value.ToString("HH:mm", CultureInfo.InvariantCulture);
+}

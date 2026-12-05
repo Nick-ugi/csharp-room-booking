@@ -45,6 +45,22 @@ public class ApiClient(HttpClient http, CookieAuthenticationStateProvider auth, 
             string.Create(CultureInfo.InvariantCulture, $"api/resources/{resourceId}/schedule?date={date:yyyy-MM-dd}"),
             http.GetAsync);
 
+    /// <summary>자원 한 건(비활성 자원도 돌려준다).</summary>
+    public Task<ApiResult<ResourceDto>> GetResourceAsync(int id) =>
+        SendAsync<ResourceDto>(string.Create(CultureInfo.InvariantCulture, $"api/resources/{id}"), http.GetAsync);
+
+    // ---- 예약 ----
+
+    public Task<ApiResult<ReservationDto>> CreateReservationAsync(CreateReservationRequest request) =>
+        SendAsync<ReservationDto>("api/reservations", path => http.PostAsJsonAsync(path, request));
+
+    /// <summary>오늘 이후의 내 예약(취소 포함).</summary>
+    public Task<ApiResult<List<ReservationDto>>> GetMyReservationsAsync() =>
+        SendAsync<List<ReservationDto>>("api/reservations/mine", http.GetAsync);
+
+    public Task<ApiResult> CancelReservationAsync(int id) =>
+        SendAsync(string.Create(CultureInfo.InvariantCulture, $"api/reservations/{id}/cancel"), path => http.PostAsync(path, null));
+
     // ---- 공통 처리 ----
 
     /// <summary>값을 돌려받는 요청.</summary>
