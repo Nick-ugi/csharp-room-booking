@@ -1,0 +1,161 @@
+@page "/admin/reservations"
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@using System.Globalization
+@inject ApiClient Api
+
+<PageTitle>전체 예약</PageTitle>
+
+<h1>전체 예약</h1>
+
+<div class="row g-2 mb-3" style="max-width: 36rem">
+    <div class="col-sm-5">
+        <label for="date" class="form-label">날짜</label>
+        <input id="date" type="date" class="form-control" value="@DateText(date)" @onchange="OnDateChangedAsync" />
+    </div>
+    <div class="col-sm-7">
+        <label for="resource" class="form-label">자원</label>
+        <select id="resource" class="form-select" value="@(resourceId?.ToString(CultureInfo.InvariantCulture) ?? "")" @onchange="OnResourceChangedAsync">
+            <option value="">전체 자원</option>
+            @foreach (var resource in resources)
+            {
+                <option value="@resource.Id">@resource.Name@(resource.IsActive ? "" : " (비활성)")</option>
+            }
+        </select>
+    </div>
+</div>
+
+<ErrorAlert Error="error" />
+
+@if (reservations is null)
+{
+    @if (error is null)
+    {
+        <p>불러오는 중...</p>
+    }
+}
+else if (reservations.Count == 0)
+{
+    <p>이 날짜에 예약이 없습니다.</p>
+}
+else
+{
+    <table class="table align-middle">
+        <thead>
+            <tr>
+                <th>시간</th>
+                <th>자원</th>
+                <th>예약자</th>
+                <th>사용 목적</th>
+                <th>상태</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var reservation in reservations)
+            {
+                <tr class="@(reservation.IsCancelled ? "text-secondary" : null)">
+                    <td>@TimeText(reservation.StartTime)~@TimeText(reservation.EndTime)</td>
+                    <td>@reservation.ResourceName</td>
+                    <td class="text-break">@reservation.UserEmail</td>
+                    <td class="text-break">@reservation.Purpose</td>
+                    <td>@(reservation.IsCancelled ? "취소됨" : "예약됨")</td>
+                    <td>
+                        @if (!reservation.IsCancelled)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@(cancellingId is not null)"
+                                    @onclick="() => CancelAsync(reservation.Id)">
+                                취소
+                            </button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private DateOnly date = DateOnly.FromDateTime(DateTime.Now);
+    private int? resourceId;
+
+    private List<ResourceDto> resources = [];
+    private List<AdminReservationDto>? reservations;
+    private ApiErrorInfo? error;
+
+    /// <summary>취소 요청 중인 예약 Id. 요청 중에는 모든 취소 버튼을 비활성화한다.</summary>
+    private int? cancellingId;
+
+    /// <summary>필터를 빠르게 바꿨을 때 늦게 도착한 이전 응답이 화면을 덮어쓰지 않게 한다.</summary>
+    private int loadVersion;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var resourceResult = await Api.GetResourcesAsync(null, includeInactive: true);
+        if (resourceResult.IsSuccess)
+            resources = resourceResult.Value;
+        else
+            error = resourceResult.Error;
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+        reservations = null;
+
+        var result = await Api.GetAdminReservationsAsync(date, resourceId);
+        if (version != loadVersion)
+            return;
+
+        if (result.IsSuccess)
+        {
+            reservations = result.Value;
+            error = null;
+        }
+        else
+        {
+            error = result.Error;
+        }
+    }
+
+    private async Task OnDateChangedAsync(ChangeEventArgs e)
+    {
+        if (!DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var picked))
+            return; // 날짜 칸을 지운 경우 등은 이전 날짜를 그대로 둔다.
+
+        date = picked;
+        await LoadAsync();
+    }
+
+    private async Task OnResourceChangedAsync(ChangeEventArgs e)
+    {
+        resourceId = int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : null;
+        await LoadAsync();
+    }
+
+    private async Task CancelAsync(int id)
+    {
+        if (cancellingId is not null)
+            return; // 버튼 연타 방지
+
+        cancellingId = id;
+        error = null;
+        try
+        {
+            var result = await Api.CancelReservationAsync(id);
+            if (result.IsSuccess)
+                await LoadAsync();
+            else
+                error = result.Error; // 이미 시작·이미 취소 등
+        }
+        finally
+        {
+            cancellingId = null;
+        }
+    }
+
+    private static string DateText(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string TimeText(TimeOnly value) => value.ToString("HH:mm", CultureInfo.InvariantCulture);
+}

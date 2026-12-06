@@ -78,6 +78,14 @@ public class ApiClient(HttpClient http, CookieAuthenticationStateProvider auth, 
     public Task<ApiResult<List<ReservationDto>>> GetMyReservationsAsync() =>
         SendAsync<List<ReservationDto>>("api/reservations/mine", http.GetAsync);
 
+    /// <summary>관리자용 전체 예약: 그 날짜의 예약(취소 포함, 예약자 이메일 포함). resourceId가 null이면 모든 자원.</summary>
+    public Task<ApiResult<List<AdminReservationDto>>> GetAdminReservationsAsync(DateOnly date, int? resourceId) =>
+        SendAsync<List<AdminReservationDto>>(
+            resourceId is null
+                ? string.Create(CultureInfo.InvariantCulture, $"api/admin/reservations?date={date:yyyy-MM-dd}")
+                : string.Create(CultureInfo.InvariantCulture, $"api/admin/reservations?date={date:yyyy-MM-dd}&resourceId={resourceId}"),
+            http.GetAsync);
+
     public Task<ApiResult> CancelReservationAsync(int id) =>
         SendAsync(string.Create(CultureInfo.InvariantCulture, $"api/reservations/{id}/cancel"), path => http.PostAsync(path, null));
 
