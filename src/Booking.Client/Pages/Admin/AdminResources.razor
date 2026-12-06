@@ -12,7 +12,7 @@
     <div class="card-body">
         <h2 class="h5 card-title">@(editingId is null ? "자원 추가" : $"자원 수정: {editingName}")</h2>
 
-        <EditForm Model="request" OnValidSubmit="SaveAsync">
+        <EditForm Model="request" OnValidSubmit="SaveAsync" OnInvalidSubmit="ClearError">
             <DataAnnotationsValidator />
 
             <div class="mb-3">
@@ -151,7 +151,11 @@ else
         request = NewRequest();
         editingId = null;
         editingName = null;
+        error = null;
     }
+
+    // 입력 검증에 걸려 요청을 보내지 않았을 때, 앞서 받은 서버 오류(예: 이름 중복)가 남지 않게 지운다.
+    private void ClearError() => error = null;
 
     private async Task SaveAsync()
     {
