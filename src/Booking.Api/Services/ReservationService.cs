@@ -82,6 +82,26 @@ public class ReservationService(AppDbContext db, TimeProvider time)
             .ToListAsync(ct);
     }
 
+    /// <summary>
+    /// 관리자용 전체 예약: 그 날짜의 예약(취소 포함). resourceId가 있으면 그 자원만.
+    /// 시작 시각 → 자원 이름 순이고, 예약자 이메일을 함께 돌려준다.
+    /// </summary>
+    public async Task<IReadOnlyList<AdminReservationDto>> GetForAdminAsync(DateOnly date, int? resourceId, CancellationToken ct)
+    {
+        var reservations = db.Reservations.AsNoTracking().Where(r => r.Date == date);
+        if (resourceId is not null)
+            reservations = reservations.Where(r => r.ResourceId == resourceId);
+
+        return await reservations
+            .Join(db.Users, r => r.UserId, u => u.Id, (r, u) => new { Reservation = r, u.Email })
+            .OrderBy(x => x.Reservation.StartTime).ThenBy(x => x.Reservation.Resource.Name)
+            .Select(x => new AdminReservationDto(
+                x.Reservation.Id, x.Reservation.ResourceId, x.Reservation.Resource.Name, x.Reservation.Date,
+                x.Reservation.StartTime, x.Reservation.EndTime, x.Reservation.Purpose,
+                x.Email ?? "", x.Reservation.CancelledAt != null))
+            .ToListAsync(ct);
+    }
+
     /// <summary>R8: 본인 예약(관리자는 모든 예약)을 시작 전까지만 취소한다. 행은 지우지 않고 CancelledAt만 기록한다.</summary>
     public async Task<Result> CancelAsync(int reservationId, string userId, bool isAdmin, CancellationToken ct)
     {
