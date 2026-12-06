@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Booking.Shared;
+using Booking.Shared.Dtos;
 
 namespace Booking.Api.Data;
 
@@ -24,4 +25,6 @@ public class Resource
     /// </summary>
     [ConcurrencyCheck]
     public Guid ReservationVersion { get; set; }
+
+    public ResourceDto ToDto() => new(Id, Name, Type, Capacity, Location, IsActive);
 }

@@ -55,6 +55,7 @@ if (builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddScoped<ReservationService>();
+builder.Services.AddScoped<ResourceService>();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
