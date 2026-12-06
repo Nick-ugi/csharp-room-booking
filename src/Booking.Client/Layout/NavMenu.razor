@@ -25,6 +25,14 @@
                         <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> 내 예약
                     </NavLink>
                 </div>
+                @* 바깥 AuthorizeView의 context와 이름이 겹치지 않게 Context를 바꾼다. *@
+                <AuthorizeView Roles="@AppRoles.Admin" Context="admin">
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="admin/resources">
+                            <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> 자원 관리
+                        </NavLink>
+                    </div>
+                </AuthorizeView>
                 <div class="nav-item px-3 pt-3 small text-white-50 text-break">@context.User.Identity?.Name</div>
                 <div class="nav-item px-3">
                     <button type="button" class="nav-link border-0 bg-transparent w-100 text-start" @onclick="LogoutAsync">로그아웃</button>

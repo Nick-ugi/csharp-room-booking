@@ -1,0 +1,217 @@
+@page "/admin/resources"
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@inject ApiClient Api
+
+<PageTitle>자원 관리</PageTitle>
+
+<h1>자원 관리</h1>
+
+<ErrorAlert Error="error" />
+
+<div class="card mb-4" style="max-width: 32rem">
+    <div class="card-body">
+        <h2 class="h5 card-title">@(editingId is null ? "자원 추가" : $"자원 수정: {editingName}")</h2>
+
+        <EditForm Model="request" OnValidSubmit="SaveAsync">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label for="name" class="form-label">이름</label>
+                <InputText id="name" class="form-control" maxlength="100" @bind-Value="request.Name" />
+                <ValidationMessage For="() => request.Name" />
+            </div>
+
+            <div class="mb-3">
+                <label for="type" class="form-label">종류</label>
+                <InputSelect id="type" class="form-select" @bind-Value="request.Type" @bind-Value:after="OnTypeChanged">
+                    <option value="@ResourceType.MeetingRoom">회의실</option>
+                    <option value="@ResourceType.Equipment">장비</option>
+                </InputSelect>
+                <ValidationMessage For="() => request.Type" />
+            </div>
+
+            @if (request.Type == ResourceType.MeetingRoom)
+            {
+                <div class="mb-3">
+                    <label for="capacity" class="form-label">수용 인원</label>
+                    <InputNumber id="capacity" class="form-control" min="@ResourceRequest.MinCapacity" max="@ResourceRequest.MaxCapacity" @bind-Value="request.Capacity" />
+                    <ValidationMessage For="() => request.Capacity" />
+                </div>
+            }
+
+            <div class="mb-3">
+                <label for="location" class="form-label">위치</label>
+                <InputText id="location" class="form-control" maxlength="100" @bind-Value="request.Location" />
+                <ValidationMessage For="() => request.Location" />
+            </div>
+
+            <button type="submit" class="btn btn-primary" disabled="@busy">@(editingId is null ? "추가" : "저장")</button>
+            @if (editingId is not null)
+            {
+                <button type="button" class="btn btn-link" disabled="@busy" @onclick="ResetForm">취소</button>
+            }
+        </EditForm>
+    </div>
+</div>
+
+@if (resources is null)
+{
+    @if (error is null)
+    {
+        <p>불러오는 중...</p>
+    }
+}
+else
+{
+    <table class="table align-middle">
+        <thead>
+            <tr>
+                <th>이름</th>
+                <th>종류</th>
+                <th>수용 인원</th>
+                <th>위치</th>
+                <th>상태</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var resource in resources)
+            {
+                <tr class="@(resource.IsActive ? null : "text-secondary")">
+                    <td class="text-break">@resource.Name</td>
+                    <td>@TypeLabel(resource.Type)</td>
+                    <td>@(resource.Capacity is null ? "-" : $"{resource.Capacity}명")</td>
+                    <td class="text-break">@(resource.Location ?? "-")</td>
+                    <td>@(resource.IsActive ? "사용 중" : "비활성")</td>
+                    <td class="text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => StartEdit(resource)">수정</button>
+                        <button type="button" class="btn btn-sm @(resource.IsActive ? "btn-outline-danger" : "btn-outline-success")" disabled="@busy"
+                                @onclick="() => ToggleActiveAsync(resource)">
+                            @(resource.IsActive ? "비활성화" : "다시 사용")
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<ResourceDto>? resources;
+    private ApiErrorInfo? error;
+
+    private ResourceRequest request = NewRequest();
+
+    /// <summary>수정 중인 자원 Id. null이면 추가 모드.</summary>
+    private int? editingId;
+    private string? editingName;
+
+    /// <summary>요청 중이면 모든 버튼을 비활성화한다(연타 방지).</summary>
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.GetResourcesAsync(null, includeInactive: true);
+        if (result.IsSuccess)
+            resources = result.Value;
+        else
+            error = result.Error;
+    }
+
+    private static ResourceRequest NewRequest() => new() { Type = ResourceType.MeetingRoom, IsActive = true };
+
+    private static ResourceRequest FromDto(ResourceDto resource) => new()
+    {
+        Name = resource.Name,
+        Type = resource.Type,
+        Capacity = resource.Capacity,
+        Location = resource.Location,
+        IsActive = resource.IsActive,
+    };
+
+    // 장비에는 수용 인원이 없다. 숨긴 칸의 값 때문에 검증이 막히지 않게 비운다.
+    private void OnTypeChanged()
+    {
+        if (request.Type == ResourceType.Equipment)
+            request.Capacity = null;
+    }
+
+    private void StartEdit(ResourceDto resource)
+    {
+        request = FromDto(resource);
+        editingId = resource.Id;
+        editingName = resource.Name;
+        error = null;
+    }
+
+    private void ResetForm()
+    {
+        request = NewRequest();
+        editingId = null;
+        editingName = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        error = null;
+        try
+        {
+            var result = editingId is null
+                ? await Api.CreateResourceAsync(request)
+                : await Api.UpdateResourceAsync(editingId.Value, request);
+
+            if (result.IsSuccess)
+            {
+                ResetForm();
+                await LoadAsync();
+            }
+            else
+            {
+                error = result.Error; // 이름 중복 등
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ToggleActiveAsync(ResourceDto resource)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        error = null;
+        try
+        {
+            var toggled = FromDto(resource);
+            toggled.IsActive = !resource.IsActive;
+
+            var result = await Api.UpdateResourceAsync(resource.Id, toggled);
+            if (result.IsSuccess)
+            {
+                // 같은 자원을 수정하던 중이었다면 폼의 값이 낡았으므로 추가 모드로 돌아간다.
+                if (editingId == resource.Id)
+                    ResetForm();
+                await LoadAsync();
+            }
+            else
+            {
+                error = result.Error;
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string TypeLabel(ResourceType type) => type == ResourceType.MeetingRoom ? "회의실" : "장비";
+}

@@ -35,9 +35,29 @@ public class ApiClient(HttpClient http, CookieAuthenticationStateProvider auth, 
 
     // ---- 자원 ----
 
-    /// <summary>예약할 수 있는 자원 목록. type이 null이면 전체.</summary>
-    public Task<ApiResult<List<ResourceDto>>> GetResourcesAsync(ResourceType? type) =>
-        SendAsync<List<ResourceDto>>(type is null ? "api/resources" : $"api/resources?type={(int)type}", http.GetAsync);
+    /// <summary>
+    /// 자원 목록. type이 null이면 전체. includeInactive는 관리자에게만 적용된다
+    /// (일반 사용자에게는 서버가 항상 활성 자원만 돌려준다).
+    /// </summary>
+    public Task<ApiResult<List<ResourceDto>>> GetResourcesAsync(ResourceType? type, bool includeInactive = false)
+    {
+        var query = new List<string>();
+        if (type is not null)
+            query.Add(string.Create(CultureInfo.InvariantCulture, $"type={(int)type}"));
+        if (includeInactive)
+            query.Add("includeInactive=true");
+
+        var path = query.Count == 0 ? "api/resources" : "api/resources?" + string.Join("&", query);
+        return SendAsync<List<ResourceDto>>(path, http.GetAsync);
+    }
+
+    /// <summary>자원 추가(관리자).</summary>
+    public Task<ApiResult<ResourceDto>> CreateResourceAsync(ResourceRequest request) =>
+        SendAsync<ResourceDto>("api/resources", path => http.PostAsJsonAsync(path, request));
+
+    /// <summary>자원 수정과 활성/비활성 전환(관리자).</summary>
+    public Task<ApiResult<ResourceDto>> UpdateResourceAsync(int id, ResourceRequest request) =>
+        SendAsync<ResourceDto>(string.Create(CultureInfo.InvariantCulture, $"api/resources/{id}"), path => http.PutAsJsonAsync(path, request));
 
     /// <summary>자원의 하루 시간표.</summary>
     public Task<ApiResult<ResourceScheduleDto>> GetScheduleAsync(int resourceId, DateOnly date) =>
