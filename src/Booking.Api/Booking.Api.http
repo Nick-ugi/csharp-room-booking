@@ -45,3 +45,32 @@ GET {{api}}/api/reservations/mine
 
 ### 예약 취소 (id는 내 예약 응답의 id로 바꿔서 실행)
 POST {{api}}/api/reservations/1/cancel
+
+# ---- 관리자 ----
+# 관리자 비밀번호는 user-secrets의 Seed:AdminPassword 값이다. 이 파일에는 적지 않는다.
+@adminEmail = admin@test.local
+@adminPassword = <user-secrets의 Seed:AdminPassword>
+
+### 관리자 로그인 (쿠키 발급, 위 일반 사용자 쿠키를 덮어쓴다)
+POST {{api}}/api/auth/login?useCookies=true
+Content-Type: application/json
+
+{ "email": "{{adminEmail}}", "password": "{{adminPassword}}" }
+
+### 자원 추가 (type: 1=회의실, 2=장비. 장비는 capacity를 null로)
+POST {{api}}/api/resources
+Content-Type: application/json
+
+{ "name": "회의실 C", "type": 1, "capacity": 8, "location": "4층", "isActive": true }
+
+### 자원 수정 / 비활성화 (id는 자원 추가 응답의 id로 바꿔서 실행. isActive=false면 비활성화)
+PUT {{api}}/api/resources/6
+Content-Type: application/json
+
+{ "name": "회의실 C", "type": 1, "capacity": 8, "location": "4층", "isActive": false }
+
+### 비활성 자원 포함 목록 (관리자에게만 적용)
+GET {{api}}/api/resources?includeInactive=true
+
+### 전체 예약 (date 필수, resourceId 선택)
+GET {{api}}/api/admin/reservations?date=2026-12-10&resourceId=1
