@@ -12,10 +12,14 @@
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.*" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Booking.Shared\Booking.Shared.csproj" />
+    <!-- 배포 시 Api 하나가 Blazor WebAssembly 화면(Booking.Client)도 함께 내보낸다. -->
+    <ProjectReference Include="..\Booking.Client\Booking.Client.csproj" />
   </ItemGroup>
 
 </Project>

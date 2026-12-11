@@ -57,6 +57,9 @@ if (builder.Environment.IsDevelopment())
 builder.Services.AddScoped<ReservationService>();
 builder.Services.AddScoped<ResourceService>();
 
+// 헬스 체크: 앱이 떠 있고 DB에 연결되는지 확인한다. (컨테이너·CI 스모크 테스트용)
+builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>();
+
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
@@ -75,10 +78,20 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Blazor WebAssembly 화면(Booking.Client)의 정적 파일(_framework, css 등)을 같은 주소에서 내보낸다.
+// MapStaticAssets가 압축(br/gzip)과 캐시 헤더까지 처리하므로 UseBlazorFrameworkFiles는 쓰지 않는다.
+app.MapStaticAssets();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 app.MapAuthEndpoints();
+app.MapHealthChecks("/health");
+
+// 없는 API 주소는 화면(index.html)으로 넘기지 않고 404로 끝낸다.
+app.MapFallback("/api/{**path}", () => Results.NotFound());
+// 그 밖의 주소(/admin/resources 등)는 Blazor 라우터가 처리하도록 index.html을 돌려준다.
+app.MapFallbackToFile("index.html");
 
 app.Run();
