@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  build-test:
+    name: 빌드와 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: 패키지 복원
+        run: dotnet restore
+
+      - name: 빌드
+        run: dotnet build --no-restore -c Release
+
+      # 통합 테스트는 Testcontainers가 SQL Server 컨테이너를 띄운다. (GitHub 러너에 Docker가 있음)
+      - name: 테스트 (단위 + 통합)
+        run: dotnet test --no-build -c Release --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
+
+      - name: 테스트 결과 업로드
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults
+
+  docker:
+    name: 이미지 빌드, 스모크 테스트, 배포
+    needs: build-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BOOKING_IMAGE: csharp-room-booking:ci
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 이미지 빌드
+        run: docker build -t "$BOOKING_IMAGE" .
+
+      - name: 앱 + SQL Server 실행 (docker compose)
+        run: |
+          cp .env.example .env
+          docker compose up -d --no-build
+
+      - name: 스모크 테스트
+        run: ./scripts/smoke-test.sh http://localhost:8080
+
+      - name: 실패 시 컨테이너 로그
+        if: failure()
+        run: docker compose logs
+
+      - name: 정리
+        if: always()
+        run: docker compose down -v
+
+      - name: ghcr.io 로그인
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: ghcr.io에 이미지 올리기 (main만)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag "$BOOKING_IMAGE" "$IMAGE:latest"
+          docker tag "$BOOKING_IMAGE" "$IMAGE:sha-${GITHUB_SHA::7}"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:sha-${GITHUB_SHA::7}"

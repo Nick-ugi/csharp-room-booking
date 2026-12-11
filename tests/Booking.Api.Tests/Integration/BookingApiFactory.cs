@@ -28,6 +28,8 @@ public sealed class BookingApiFactory : WebApplicationFactory<Program>, IAsyncLi
         var connectionString = new SqlConnectionStringBuilder(sql.GetConnectionString()) { InitialCatalog = "BookingTests" }.ConnectionString;
 
         builder.UseEnvironment("Testing"); // user-secrets와 개발용 설정(CORS 등)을 읽지 않는다.
+        // Development가 아니면 빌드 결과의 Blazor 화면 파일을 자동으로 찾지 않으므로 직접 켠다. (배포 시에는 publish 결과에 포함됨)
+        builder.UseStaticWebAssets();
         builder.UseSetting("ConnectionStrings:Default", connectionString);
         builder.UseSetting("Seed:AdminEmail", AdminEmail);
         builder.UseSetting("Seed:AdminPassword", Password);

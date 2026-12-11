@@ -1,10 +1,12 @@
 # 회의실·장비 예약
 
+[![CI](https://github.com/Nick-ugi/csharp-room-booking/actions/workflows/ci.yml/badge.svg)](https://github.com/Nick-ugi/csharp-room-booking/actions/workflows/ci.yml)
+
 회사 안의 회의실과 장비(빔프로젝터, 노트북 등)를 30분 단위로 예약하는 웹 애플리케이션입니다.
 C# 풀스택 웹 개발자 지원용 포트폴리오로, **Blazor WebAssembly 화면 → ASP.NET Core Web API → EF Core → SQL Server**를 처음부터 끝까지 직접 만들었습니다.
 핵심 규칙은 "같은 자원을 같은 시간에 두 번 예약할 수 없다"이며, 동시에 들어온 요청까지 막도록 낙관적 동시성 제어를 적용했습니다.
 
-> 현재 2단계(관리자 기능과 통합 테스트)까지 완료했습니다. Docker/Azure 배포는 다음 단계에서 진행합니다.
+> 현재 3단계 중 Docker 이미지와 GitHub Actions CI까지 완료했습니다. `docker compose up` 한 번으로 앱과 DB를 함께 실행할 수 있습니다. Azure 배포는 다음 단계에서 진행합니다.
 
 ## 기술 스택과 공고 키워드
 
@@ -13,7 +15,7 @@ C# 풀스택 웹 개발자 지원용 포트폴리오로, **Blazor WebAssembly �
 | Blazor | `Booking.Client` (Blazor WebAssembly) 전체 화면 |
 | ASP.NET Core MVC / Razor | `Booking.Api`의 Controller 기반 Web API (MVC의 Model·Controller), Razor 컴포넌트 문법 (View는 의도적으로 사용하지 않음) |
 | MSSQL + EF Core | SQL Server + EF Core 마이그레이션, 낙관적 동시성 제어 |
-| 클라우드 배포 / Docker | 로컬 DB는 Docker 컨테이너. 배포(Docker 이미지, GitHub Actions, Azure Container Apps + Azure SQL)는 3단계 예정 |
+| 클라우드 배포 / Docker | 멀티 스테이지 `Dockerfile`, `compose.yaml`(앱 + SQL Server), GitHub Actions CI(테스트 → 이미지 → 스모크 테스트 → ghcr.io 배포). Azure Container Apps + Azure SQL은 다음 단계 |
 
 - .NET 10, C#
 - 인증: ASP.NET Core Identity (`MapIdentityApi`) + 쿠키 인증
@@ -26,6 +28,7 @@ C# 풀스택 웹 개발자 지원용 포트폴리오로, **Blazor WebAssembly �
      │  HTTPS 요청 + 로그인 쿠키
      ▼
 [서버]     Booking.Api     (ASP.NET Core Web API, Controller 방식)
+                           + Booking.Client 정적 파일 제공 (배포 시 같은 주소 하나로 화면과 API를 함께 서비스)
      │  EF Core
      ▼
 [DB]       SQL Server (로컬: Docker 컨테이너)
@@ -55,6 +58,9 @@ C# 풀스택 웹 개발자 지원용 포트폴리오로, **Blazor WebAssembly �
 | POST | `/api/resources` | 자원 추가 (관리자). 이름이 겹치면 409 `DUPLICATE_RESOURCE_NAME` |
 | PUT | `/api/resources/{id}` | 자원 수정과 활성/비활성 전환 (관리자). 삭제 API는 없습니다. |
 | GET | `/api/admin/reservations?date=&resourceId=` | 전체 예약 (관리자). `date` 필수, `resourceId` 선택, 예약자 이메일 포함 |
+| GET | `/health` | 헬스 체크 (앱과 DB 연결). 정상이면 200 `Healthy` |
+
+`/api/`로 시작하는 없는 주소는 화면(index.html)으로 넘어가지 않고 404를 돌려줍니다. 그 밖의 주소(`/admin/resources` 등)는 Blazor 화면이 처리합니다.
 
 오류 응답은 ProblemDetails 형식이고, 확장 필드 `code`(예: `RESERVATION_OVERLAP`)와 한국어 `detail` 문구를 담습니다.
 요청 예시는 `src/Booking.Api/Booking.Api.http`에 있습니다.
@@ -91,6 +97,47 @@ C# 풀스택 웹 개발자 지원용 포트폴리오로, **Blazor WebAssembly �
 - **동시 요청:** 자원마다 `ReservationVersion` 값을 두고, 예약을 저장할 때 함께 바꿉니다. 그 사이 다른 요청이 먼저 저장했다면 EF Core가 `DbUpdateConcurrencyException`을 내고, 처음부터 다시 확인합니다(최대 3번). 같은 칸에 동시에 10건을 보내면 1건만 저장되고 9건은 409가 됩니다(통합 테스트로 확인).
 - 관리자가 자원을 수정·비활성화할 때도 `ReservationVersion`을 바꿉니다. 비활성화와 거의 동시에 저장되던 예약은 다시 확인되어 409 `RESOURCE_INACTIVE`가 됩니다.
 - "지금"과 "오늘"은 서버 시간대와 상관없이 한국 시간(UTC+9)으로 계산합니다.
+
+## Docker로 실행 (가장 빠른 방법)
+
+[Docker Desktop](https://www.docker.com/products/docker-desktop/)만 있으면 됩니다. .NET SDK는 필요 없습니다.
+
+```bash
+cp .env.example .env        # 필요하면 .env의 비밀번호를 바꿉니다
+docker compose up -d --build
+```
+
+- 브라우저에서 `http://localhost:8080`을 엽니다. 화면과 API가 같은 주소에서 동작합니다.
+- 관리자 계정은 `.env`의 `ADMIN_EMAIL` / `ADMIN_PASSWORD`입니다.
+- 처음 실행할 때 SQL Server가 준비되기까지 30초 정도 걸립니다. 상태 확인: `curl http://localhost:8080/health` → `Healthy`
+- 확인 스크립트: `./scripts/smoke-test.sh` (헬스 체크, 화면 경로, API 404, Blazor 스크립트 확인)
+- 종료: `docker compose down` (DB 데이터까지 지우려면 `docker compose down -v`)
+
+빌드하지 않고 CI가 올린 이미지를 쓰려면 `.env`에 `BOOKING_IMAGE=ghcr.io/nick-ugi/csharp-room-booking:latest`를 넣고 `docker compose up -d`를 실행합니다.
+
+이미지만 따로 실행할 때는 DB 연결 문자열과 관리자 계정을 환경 변수로 넘깁니다.
+
+```bash
+docker build -t csharp-room-booking .
+docker run -d -p 8080:8080 \
+  -e "ConnectionStrings__Default=Server=<DB 주소>,1433;Database=Booking;User Id=sa;Password=<SA 비밀번호>;TrustServerCertificate=True" \
+  -e "Seed__AdminEmail=admin@test.local" -e "Seed__AdminPassword=<관리자 비밀번호>" \
+  csharp-room-booking
+```
+
+| 파일 | 내용 |
+|---|---|
+| `Dockerfile` | 멀티 스테이지 빌드. SDK 이미지에서 `dotnet publish src/Booking.Api` (Booking.Client 화면 포함) → ASP.NET Core 런타임 이미지, root가 아닌 사용자로 8080 포트 실행 |
+| `compose.yaml` | SQL Server 2022 + 앱. SQL Server가 준비된 뒤(healthcheck) 앱이 시작되고, 앱이 마이그레이션과 시드를 적용 |
+| `.env.example` | SA 비밀번호, 관리자 계정, 사용할 이미지 설정 예시 |
+
+## CI (GitHub Actions)
+
+`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 실행됩니다.
+
+1. **빌드와 테스트:** `dotnet build`, `dotnet test` (단위 + Testcontainers SQL Server 통합 테스트)
+2. **이미지 빌드와 스모크 테스트:** `docker build` → `docker compose up`으로 앱과 SQL Server 실행 → `scripts/smoke-test.sh`로 `/health`, `/`, `/admin/resources`(HTML), 없는 `/api` 주소(404) 확인
+3. **배포 (main만):** 통과한 이미지를 `ghcr.io/nick-ugi/csharp-room-booking`에 `latest`와 `sha-<커밋>` 태그로 올립니다.
 
 ## 개발 환경에서 실행
 
@@ -142,12 +189,12 @@ dotnet run --project src/Booking.Client                       # https://localhos
 통합 테스트는 Testcontainers가 SQL Server 컨테이너를 직접 띄우므로 **Docker Desktop이 켜져 있어야** 합니다(개발용 DB 컨테이너와는 별개로, 테스트가 끝나면 지워집니다).
 
 ```bash
-dotnet test                                              # 전체 (69개)
+dotnet test                                              # 전체 (75개)
 dotnet test --filter "FullyQualifiedName~.Unit."         # 단위 테스트만 (Docker 불필요)
 ```
 
 - **단위 테스트 51개:** 시간 규칙(R1~R3), 한국 시간과 일정 규칙(R4·R5, 자정 전후 포함), 겹침 판정(R7), 취소 조건(R8, 관리자 예외 포함), 자원 요청 검증, 시간표 칸 계산
-- **통합 테스트 18개** (실제 API + 실제 SQL Server):
+- **통합 테스트 24개** (실제 API + 실제 SQL Server):
   1. 로그인 없이 자원 목록 → 401
   2. 가입 → 로그인 → 예약 → 201
   3. 같은 시간대 재예약 → 409 `RESERVATION_OVERLAP`
@@ -155,13 +202,17 @@ dotnet test --filter "FullyQualifiedName~.Unit."         # 단위 테스트만 (
   5. 일반 사용자의 자원 추가 → 403
   6. 관리자가 다른 사용자의 예약 취소 → 204
   7. **동시성:** 서로 다른 사용자 10명이 같은 칸을 동시에 예약 → 201은 정확히 1건, 나머지 9건은 409, DB에 유효한 예약 1건
+  - 배포 형태: `/health` → 200 `Healthy`, 없는 `/api` 주소 → 404(HTML 아님), `/`와 `/admin/resources` → Blazor 화면 HTML
   - 그 밖에 자원 추가·수정(이름 중복은 대소문자·앞뒤 공백 무시, 비활성화 시 버전 변경), 비활성 자원 목록 권한, 관리자 전체 예약 조회(날짜 필수, 자원 필터, 예약자 이메일)
 
 ## 진행 단계
 
 - [x] **1단계: 핵심 예약** — 회원가입·로그인, 자원 목록, 하루 시간표, 예약 만들기(R1~R7), 내 예약과 취소(R8), 단위 테스트
 - [x] **2단계: 관리자 기능과 테스트 보강** — 관리자 역할, 자원 관리, 전체 예약 조회, 실제 SQL Server를 쓰는 통합 테스트(동시성 포함)
-- [ ] **3단계: 실행과 배포** — Docker 이미지와 `docker compose up`, GitHub Actions CI/CD, Azure Container Apps + Azure SQL, 데모 계정
+- [ ] **3단계: 실행과 배포**
+  - [x] Docker 이미지와 `docker compose up`, 헬스 체크
+  - [x] GitHub Actions CI (테스트 → 이미지 → 스모크 테스트 → ghcr.io)
+  - [ ] Azure Container Apps + Azure SQL, 데모 계정
 
 ## 수동 확인 체크리스트
 
